@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "author": "Caio Bello",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-breadboard-mini", "id": "bb1", "top": -39.8, "left": -261.6, "attrs": {} },
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 48, "left": -52.76, "attrs": {} },
+    { "type": "wokwi-led", "id": "led1", "top": -80.4, "left": -265, "attrs": { "color": "red" } },
+    {
+      "type": "board-ds18b20",
+      "id": "temp1",
+      "top": -125.93,
+      "left": -216.72,
+      "attrs": { "temperature": "25" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_pullup1",
+      "top": -5.65,
+      "left": -163.2,
+      "attrs": { "value": "4700" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 3.4,
+      "left": -269.65,
+      "rotate": 270,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "temp1:GND", "esp:GND.2", "black", [ "v163.2", "h259.2" ] ],
+    [ "r_pullup1:2", "temp1:VCC", "red", [ "v-38.4", "h-78" ] ],
+    [ "r_pullup1:1", "temp1:DQ", "gold", [ "v0", "h-28.8" ] ],
+    [ "esp:4", "r_pullup1:1", "gold", [ "h19.2", "v-163.2", "h-230.4" ] ],
+    [ "led1:C", "esp:CMD", "black", [ "v0" ] ],
+    [ "led1:A", "r1:2", "red", [ "v0" ] ],
+    [ "r_pullup1:1", "bb1:10t.d", "", [ "$bb" ] ],
+    [ "r_pullup1:2", "bb1:16t.d", "", [ "$bb" ] ],
+    [ "r1:1", "bb1:2b.f", "", [ "$bb" ] ],
+    [ "r1:2", "bb1:2t.b", "", [ "$bb" ] ],
+    [ "r1:1", "esp:2", "red", [ "h9.6", "v-124.8", "h-48", "v374.4", "h336", "v-76.8" ] ],
+    [ "temp1:VCC", "esp:3V3", "red", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}
