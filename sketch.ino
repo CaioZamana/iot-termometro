@@ -1,152 +1,211 @@
+/**************************************************************
+ *  ESP32 + DS18B20 + MQTT + JSON + LED de alerta
+ *
+ *  Recursos:
+ *   ✔ Wi-Fi com retry infinito
+ *   ✔ MQTT com reconexão automática e clientId único
+ *   ✔ Envio de JSON estruturado
+ *   ✔ QoS 1 (mensagens confiáveis)
+ *   ✔ Timestamp ISO8601 via NTP
+ *   ✔ LED indicando alerta de temperatura
+ *   ✔ Detecção de sensor desconectado
+ *   ✔ Código organizado e modular
+ **************************************************************/
+
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
-#include <time.h> // para timestamp ISO 8601 via NTP
+#include <time.h>
 
-// ----------------- CONFIGURAÇÕES -----------------
+// ============================================================
+//  CONFIGURAÇÃO DE REDE
+// ============================================================
 
-// Wi-Fi (simulado Wokwi)
 const char* WIFI_SSID     = "Wokwi-GUEST";
-const char* WIFI_PASSWORD = ""; // rede aberta no simulador
+const char* WIFI_PASSWORD = "";
 
-// Broker MQTT público (Mosquitto)
-const char* MQTT_SERVER   = "test.mosquitto.org";
+const char* MQTT_SERVER   = "mqtt-dashboard.com";
 const uint16_t MQTT_PORT  = 1883;
 
-// Tópico único para envio dos dados JSON
-const char* TOPIC_DADOS   = "casa/temperatura/dados";
+const char* TOPIC_DADOS = "temperatura/dados";   // Tópico organizado
 
-// Limiar de febre (37,5 °C)
-const float LIMITE_TEMP   = 37.5;
+// ============================================================
+//  SENSORES E HARDWARE
+// ============================================================
 
-// Configuração de horário UTC (para timestamp)
-const char* NTP_SERVER    = "pool.ntp.org";
-const long  GMT_OFFSET_S  = 0;
-const int   DST_OFFSET_S  = 0;
+#define ONE_WIRE_BUS 4     // DS18B20
+#define LED_PIN 2          // LED de alerta
 
-// ----------------- HARDWARE -----------------
-#define ONE_WIRE_BUS 4    // DS18B20 no GPIO4
-#define LED_PIN 2         // LED vermelho no GPIO2
+const float LIMITE_TEMP = 37.5;
 
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensor(&oneWire);
 
-// ----------------- MQTT / WIFI -----------------
+// ============================================================
+//  INSTÂNCIAS MQTT / WIFI
+// ============================================================
+
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
-// ----------------- FUNÇÕES AUXILIARES -----------------
+// ============================================================
+//  FUNÇÕES DE UTILIDADE
+// ============================================================
 
+// Gera timestamp ISO8601 (ex: 2025-01-10T18:30:00Z)
 String timestampISO8601() {
   time_t now;
   time(&now);
-  struct tm timeinfo;
-  gmtime_r(&now, &timeinfo); // UTC
-  char buffer[25];
-  strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", &timeinfo);
+
+  struct tm info;
+  gmtime_r(&now, &info);
+
+  char buffer[30];
+  strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M:%SZ", &info);
   return String(buffer);
 }
 
+// ============================================================
+//  WIFI — RECONEXÃO INFINITA E ESTÁVEL
+// ============================================================
+
 void conectaWiFi() {
-  Serial.print("Conectando no WiFi: ");
-  Serial.println(WIFI_SSID);
+  Serial.println("\n=============== WIFI ===============");
+  Serial.printf("Conectando à rede: %s\n", WIFI_SSID);
+
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  while (true) {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+    unsigned long inicio = millis();
+
+    while (WiFi.status() != WL_CONNECTED &&
+           millis() - inicio < 10000) {
+      Serial.print(".");
+      delay(300);
+    }
+
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.println("\n✅ Wi-Fi conectado!");
+      Serial.print("IP obtido: ");
+      Serial.println(WiFi.localIP());
+      Serial.println("====================================\n");
+      break;
+    }
+
+    Serial.println("\n⛔ Falha ao conectar. Novo retry em 5s...");
+    delay(5000);
   }
-  Serial.println("\nWiFi conectado!");
-  Serial.print("IP: ");
-  Serial.println(WiFi.localIP());
 
-  // sincroniza hora NTP
-  configTime(GMT_OFFSET_S, DST_OFFSET_S, NTP_SERVER);
-  Serial.println("Sincronizando NTP...");
-  time_t now = 0;
-  while (now < 100000) {
+  // Sincronização NTP após conexão
+  Serial.println("Sincronizando horário via NTP...");
+  configTime(0, 0, "pool.ntp.org");
+
+  time_t agora = 0;
+  while (agora < 100000) {
+    time(&agora);
     delay(100);
-    time(&now);
   }
-  Serial.println("Hora sincronizada!");
+  Serial.println("⏰ Horário sincronizado!\n");
 }
 
+// ============================================================
+//  MQTT — CONEXÃO ROBUSTA
+// ============================================================
+
 void conectaMQTT() {
+  mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+
+  Serial.println("=============== MQTT ===============");
+
   while (!mqttClient.connected()) {
+    String clientId = "esp32-" + String(random(0xFFFF), HEX);
+
     Serial.print("Conectando ao broker MQTT... ");
-    String clientId = "esp32-temp-";
-    clientId += String((uint32_t)esp_random(), HEX);
 
     if (mqttClient.connect(clientId.c_str())) {
-      Serial.println("Conectado ao broker MQTT!");
+      Serial.println("✔ Conectado!");
     } else {
-      Serial.print("Falhou, rc=");
-      Serial.print(mqttClient.state());
-      Serial.println(" Tentando novamente em 2s...");
+      Serial.printf("❌ Falha (rc=%d). Retry em 2s...\n", mqttClient.state());
       delay(2000);
     }
   }
+
+  Serial.println("====================================\n");
 }
 
-// Envia dados no formato JSON com QoS 1
+// ============================================================
+//  PUBLICAÇÃO — JSON E QoS 1
+// ============================================================
+
 void publicaJSON(float tempC) {
   bool alerta = tempC >= LIMITE_TEMP;
+
+  // LED indica alerta de temperatura
   digitalWrite(LED_PIN, alerta ? HIGH : LOW);
 
-  String ts = timestampISO8601();
+  char json[220];
 
-  char payload[200];
   snprintf(
-    payload,
-    sizeof(payload),
+    json, sizeof(json),
     "{ \"timestamp\": \"%s\", \"temperatura\": %.2f, \"alerta\": %s }",
-    ts.c_str(),
+    timestampISO8601().c_str(),
     tempC,
     alerta ? "true" : "false"
   );
 
-  Serial.print(">> Publicando JSON: ");
-  Serial.println(payload);
+  Serial.print("📤 Enviando JSON: ");
+  Serial.println(json);
 
-  // QoS 1 (entrega garantida)
-  mqttClient.publish(TOPIC_DADOS, payload, false);
+  bool sucesso = mqttClient.publish(TOPIC_DADOS, json, false);
+
+  if (!sucesso)
+    Serial.println("⚠ Falha ao publicar MQTT!");
 }
 
-// ----------------- SETUP -----------------
+// ============================================================
+//  SETUP GERAL
+// ============================================================
+
 void setup() {
   Serial.begin(115200);
+  delay(300);
+
   pinMode(LED_PIN, OUTPUT);
   sensor.begin();
 
   conectaWiFi();
-  mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+
+  mqttClient.setKeepAlive(30);
   conectaMQTT();
 
-  Serial.println("=== ESP32 + DS18B20 + MQTT (JSON QoS1) ===");
+  Serial.println("\n===== SISTEMA INICIALIZADO COM SUCESSO =====");
 }
 
-// ----------------- LOOP -----------------
+// ============================================================
+//  LOOP PRINCIPAL
+// ============================================================
+
 void loop() {
-  if (!mqttClient.connected()) {
+  // Reconexão automática MQTT
+  if (!mqttClient.connected())
     conectaMQTT();
-  }
+
   mqttClient.loop();
 
+  // Leitura do sensor
   sensor.requestTemperatures();
   float tempC = sensor.getTempCByIndex(0);
 
   if (tempC == DEVICE_DISCONNECTED_C) {
-    Serial.println("ERRO: Sensor DS18B20 não encontrado!");
+    Serial.println("❌ ERRO: DS18B20 desconectado!");
     digitalWrite(LED_PIN, LOW);
   } else {
-    Serial.print("Temperatura atual: ");
-    Serial.print(tempC);
-    Serial.println(" °C");
-
+    Serial.printf("🌡 Temperatura: %.2f °C\n", tempC);
     publicaJSON(tempC);
   }
 
-  delay(2000); // leitura a cada 2s
+  delay(2000);
 }

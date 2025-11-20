@@ -1,7 +1,13 @@
 {
   "version": 1,
-  "author": "Caio Bello",
+  "author": "Caio Bello, Henrique Ribeiro e Andreia Oliveira",
   "editor": "wokwi",
+
+  "wifi": {
+    "ssid": "Wokwi-GUEST",
+    "password": ""
+  },
+
   "parts": [
     { "type": "wokwi-breadboard-mini", "id": "bb1", "top": -39.8, "left": -261.6, "attrs": {} },
     { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 48, "left": -52.76, "attrs": {} },
@@ -29,6 +35,7 @@
       "attrs": { "value": "220" }
     }
   ],
+
   "connections": [
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
     [ "esp:RX", "$serialMonitor:TX", "", [] ],
@@ -45,5 +52,6 @@
     [ "r1:1", "esp:2", "red", [ "h9.6", "v-124.8", "h-48", "v374.4", "h336", "v-76.8" ] ],
     [ "temp1:VCC", "esp:3V3", "red", [ "v0" ] ]
   ],
+
   "dependencies": {}
 }
