@@ -74,7 +74,7 @@ Os dados são enviados periodicamente via **protocolo MQTT** em formato **JSON**
 
 Tópico:  
 ```
-casa/temperatura/dados
+temperatura/dados
 ```
 
 Payload:  
